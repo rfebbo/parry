@@ -159,25 +159,6 @@ impl ExtrudedProfile {
 
 }
 
-/// Round a centroid that is *indistinguishably* off-centre to exactly on-centre.
-///
-/// Summing a symmetric profile's moments leaves a residue — 1e-23 on a 0.25 m circle — which is not
-/// an offset, it is the arithmetic failing to cancel. Reporting it as an offset would be wrong on
-/// its own terms, and it happens to be catastrophic in practice: Avian 0.7's rigid joints diverge
-/// when a body's centre of mass is non-zero by *any* amount at all.
-///
-/// The threshold is relative to the profile's own size, so it means "below the resolution this sum
-/// can resolve" rather than a fixed number of metres. A genuinely off-centre profile — an
-/// L-bracket, say — is orders of magnitude above it and passes through untouched.
-fn snap_to_centre(c: Vector2, area: Real) -> Vector2 {
-    let scale = area.abs().sqrt().max(Real::MIN_POSITIVE);
-    let eps = scale * 1.0e-7;
-    Vector2::new(
-        if c.x.abs() < eps { 0.0 } else { c.x },
-        if c.y.abs() < eps { 0.0 } else { c.y },
-    )
-}
-
 /// Area and centroid of a closed polygon, exactly — Green's theorem over its boundary.
 fn polygon_area_centroid(poly: &[Vector2]) -> (Real, Vector2) {
     let n = poly.len();
@@ -196,17 +177,17 @@ fn polygon_area_centroid(poly: &[Vector2]) -> (Real, Vector2) {
         return (0.0, Vector2::ZERO);
     }
     let area = a2 * 0.5;
-    (area, snap_to_centre(Vector2::new(cx / (3.0 * a2), cy / (3.0 * a2)), area))
+    (area, Vector2::new(cx / (3.0 * a2), cy / (3.0 * a2)))
 }
 
 impl ExtrudedProfile {
     /// Area and centroid, **exactly**, arcs included.
     ///
-    /// Exact and not tessellated because a centroid that is merely *nearly* right is not good
-    /// enough: a rigid joint in Avian 0.7 diverges when a body's centre of mass is off by any
-    /// amount at all — 1e-12 behaves exactly as 1e-2 does. A sampled boundary would put the
-    /// centroid of a symmetric profile a few ulps off zero, which is the difference between a
-    /// cantilever holding and reaching 1e17 metres.
+    /// Exact and not tessellated: a closed form costs nothing here and a sampled boundary would
+    /// put a symmetric profile's centroid measurably off centre. What is left is rounding — a
+    /// residue of ulps, which is reported as it is. It used to be snapped to exactly zero, because
+    /// Avian 0.7's `FixedJoint` diverged on a slender body whose centre of mass was off by *any*
+    /// amount; that was the joint solver (fixed in the avian fork's block solve), not the centroid.
     ///
     /// The region is a polygon through the boundary points plus, for each arc, the circular
     /// *segment* between its chord and itself. Both have closed forms.
@@ -257,7 +238,7 @@ impl ExtrudedProfile {
         if area.abs() < Real::EPSILON {
             return (0.0, Vector2::ZERO);
         }
-        (area, snap_to_centre(moment / area, area))
+        (area, moment / area)
     }
 
     /// Area, centroid, and the second moments about that centroid — Green's theorem over the
@@ -705,13 +686,11 @@ mod tests {
         assert!((mp.mass() - mc.mass()).abs() / mc.mass() < 1.0e-4, "{} vs {}", mp.mass(), mc.mass());
     }
 
-    /// **The centroid of a centred profile must be exactly zero, not nearly zero.**
-    ///
-    /// Avian 0.7 diverges when a body in a `FixedJoint` has a centre of mass off by *any* amount —
-    /// 1e-12 behaves exactly as 1e-2 does. So the area and centroid are computed in closed form
-    /// (polygon plus circular segments) rather than from the sampled boundary the inertia uses.
+    /// **The centroid of a centred profile is zero to within rounding.** Area and centroid are
+    /// computed in closed form (polygon plus circular segments) rather than from the sampled
+    /// boundary the inertia uses, so the residue is ulps, not sampling error.
     #[test]
-    fn a_centred_profile_has_an_exactly_zero_centroid() {
+    fn a_centred_profile_has_a_zero_centroid() {
         let cases = [
             ExtrudedProfile::round(0.25, 0.4),
             ExtrudedProfile::regular(0.3, 16, 0.2),
@@ -727,7 +706,7 @@ mod tests {
         ];
         for p in cases {
             let com = p.mass_properties(2500.0).local_com;
-            assert_eq!(com, Vector::ZERO, "centre of mass is {com:?}, not exactly zero");
+            assert!(com.length() < 1.0e-6, "centre of mass is {com:?}, not zero");
         }
     }
 
