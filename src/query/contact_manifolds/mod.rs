@@ -130,6 +130,10 @@
 //! These functions use workspace objects to avoid repeated allocations.
 
 pub use self::contact_manifold::{ContactManifold, TrackedContact};
+#[cfg(feature = "dim3")]
+pub use self::contact_manifolds_arc_capsule::{
+    arc_capsule_pair, contact_arc_capsule_shape, contact_manifold_arc_capsule_shape,
+};
 pub use self::contact_manifolds_ball_ball::{
     contact_manifold_ball_ball, contact_manifold_ball_ball_shapes,
 };
@@ -191,6 +195,8 @@ use {
 };
 
 mod contact_manifold;
+#[cfg(feature = "dim3")]
+mod contact_manifolds_arc_capsule;
 mod contact_manifolds_ball_ball;
 mod contact_manifolds_capsule_capsule;
 mod contact_manifolds_convex_ball;

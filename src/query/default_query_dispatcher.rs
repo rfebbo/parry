@@ -175,6 +175,17 @@ use crate::shape::ShapeType;
 #[derive(Debug, Clone)]
 pub struct DefaultQueryDispatcher;
 
+/// **A pair with an [`crate::shape::ArcCapsule`] in it, and no composite** (a composite is split into
+/// its parts first, and each part comes back here): its contact within `prediction`, or `None` when
+/// neither shape is an arc capsule.
+#[cfg(all(feature = "dim3", feature = "alloc"))]
+fn arc_capsule_contact(pos12: &Pose, shape1: &dyn Shape, shape2: &dyn Shape, prediction: Real) -> Option<Option<Contact>> {
+    if shape1.as_composite_shape().is_some() || shape2.as_composite_shape().is_some() {
+        return None;
+    }
+    query::details::contact_arc_capsule_shape(pos12, shape1, shape2, prediction)
+}
+
 impl QueryDispatcher for DefaultQueryDispatcher {
     fn intersection_test(
         &self,
@@ -182,6 +193,10 @@ impl QueryDispatcher for DefaultQueryDispatcher {
         shape1: &dyn Shape,
         shape2: &dyn Shape,
     ) -> Result<ShapeIntersection, Unsupported> {
+        #[cfg(all(feature = "dim3", feature = "alloc"))]
+        if let Some(c) = arc_capsule_contact(pos12, shape1, shape2, 0.0) {
+            return Ok(c.is_some_and(|c| c.dist <= 0.0).into());
+        }
         if let (Some(b1), Some(b2)) = (shape1.as_ball(), shape2.as_ball()) {
             let p12 = pos12.translation;
             Ok(query::details::intersection_test_ball_ball(p12, b1, b2).into())
@@ -242,6 +257,10 @@ impl QueryDispatcher for DefaultQueryDispatcher {
         shape1: &dyn Shape,
         shape2: &dyn Shape,
     ) -> Result<ShapeDistance, Unsupported> {
+        #[cfg(all(feature = "dim3", feature = "alloc"))]
+        if let Some(c) = arc_capsule_contact(pos12, shape1, shape2, Real::MAX) {
+            return Ok(c.map_or(Real::MAX, |c| c.dist.max(0.0)).into());
+        }
         let ball1 = shape1.as_ball();
         let ball2 = shape2.as_ball();
 
@@ -289,6 +308,10 @@ impl QueryDispatcher for DefaultQueryDispatcher {
         shape2: &dyn Shape,
         prediction: Real,
     ) -> Result<Option<Contact>, Unsupported> {
+        #[cfg(all(feature = "dim3", feature = "alloc"))]
+        if let Some(c) = arc_capsule_contact(pos12, shape1, shape2, prediction) {
+            return Ok(c);
+        }
         let ball1 = shape1.as_ball();
         let ball2 = shape2.as_ball();
 
@@ -353,6 +376,14 @@ impl QueryDispatcher for DefaultQueryDispatcher {
         shape2: &dyn Shape,
         max_dist: Real,
     ) -> Result<ClosestPoints, Unsupported> {
+        #[cfg(all(feature = "dim3", feature = "alloc"))]
+        if let Some(c) = arc_capsule_contact(pos12, shape1, shape2, max_dist) {
+            return Ok(match c {
+                Some(c) if c.dist <= 0.0 => ClosestPoints::Intersecting,
+                Some(c) => ClosestPoints::WithinMargin(c.point1, c.point2),
+                None => ClosestPoints::Disjoint,
+            });
+        }
         let ball1 = shape1.as_ball();
         let ball2 = shape2.as_ball();
 
@@ -748,6 +779,10 @@ where
         manifold: &mut ContactManifold<ManifoldData, ContactData>,
     ) -> Result<(), Unsupported> {
         use crate::query::contact_manifolds::*;
+        #[cfg(feature = "dim3")]
+        if contact_manifold_arc_capsule_shape(pos12, shape1, shape2, prediction, manifold) {
+            return Ok(());
+        }
 
         match (shape1.shape_type(), shape2.shape_type()) {
             (ShapeType::Ball, ShapeType::Ball) => {
