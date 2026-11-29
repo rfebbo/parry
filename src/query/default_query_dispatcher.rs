@@ -184,6 +184,57 @@ fn arc_capsule_contact(pos12: &Pose, shape1: &dyn Shape, shape2: &dyn Shape, pre
     query::details::contact_arc_capsule_shape(pos12, shape1, shape2, prediction)
 }
 
+/// **A linear shape cast with an arc capsule in it, and no composite**: conservative advancement on
+/// the exact distance. Moving at `local_vel12` the gap can close by no more than the speed in a unit
+/// of time, so each step advances by the gap over the speed, never through the surface.
+#[cfg(all(feature = "dim3", feature = "alloc"))]
+fn arc_capsule_cast(
+    pos12: &Pose,
+    local_vel12: Vector,
+    shape1: &dyn Shape,
+    shape2: &dyn Shape,
+    options: ShapeCastOptions,
+) -> Option<Option<ShapeCastHit>> {
+    use crate::query::ShapeCastStatus;
+    if shape1.as_composite_shape().is_some() || shape2.as_composite_shape().is_some() {
+        return None;
+    }
+    let arc = query::details::arc_capsule_pair(pos12, shape1, shape2)?.0;
+    let tol = arc.radius * 1.0e-3;
+    let speed = local_vel12.length();
+    let mut t: Real = 0.0;
+    for _ in 0..64 {
+        let mut at = *pos12;
+        at.translation += local_vel12 * t;
+        let Some(c) = query::details::contact_arc_capsule_shape(&at, shape1, shape2, Real::MAX)? else {
+            return Some(None);
+        };
+        if c.dist <= options.target_distance + tol {
+            if t == 0.0 && !options.stop_at_penetration && local_vel12.dot(c.normal1) >= 0.0 {
+                // Already within reach and parting: no impact ahead.
+                return Some(None);
+            }
+            let status = if t == 0.0 { ShapeCastStatus::PenetratingOrWithinTargetDist } else { ShapeCastStatus::Converged };
+            return Some(Some(ShapeCastHit {
+                time_of_impact: t,
+                witness1: c.point1,
+                witness2: c.point2,
+                normal1: c.normal1,
+                normal2: c.normal2,
+                status,
+            }));
+        }
+        if speed <= Real::EPSILON {
+            return Some(None);
+        }
+        t += (c.dist - options.target_distance) / speed;
+        if t > options.max_time_of_impact {
+            return Some(None);
+        }
+    }
+    Some(None)
+}
+
 impl QueryDispatcher for DefaultQueryDispatcher {
     fn intersection_test(
         &self,
@@ -473,6 +524,10 @@ impl QueryDispatcher for DefaultQueryDispatcher {
         shape2: &dyn Shape,
         options: ShapeCastOptions,
     ) -> Result<Option<ShapeCastHit>, Unsupported> {
+        #[cfg(all(feature = "dim3", feature = "alloc"))]
+        if let Some(hit) = arc_capsule_cast(pos12, local_vel12, shape1, shape2, options) {
+            return Ok(hit);
+        }
         if let (Some(b1), Some(b2)) = (shape1.as_ball(), shape2.as_ball()) {
             Ok(query::details::cast_shapes_ball_ball(
                 pos12,

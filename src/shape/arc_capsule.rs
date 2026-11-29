@@ -429,6 +429,19 @@ mod tests {
     }
 
     #[test]
+    fn a_box_cast_at_the_bend_stops_at_its_surface() {
+        let arc = ring_piece();
+        let cube = Cuboid::new(Vector::splat(0.05));
+        // From 1 m out along X, moving toward the bend's middle at 1 m/s.
+        let pos12 = Pose::from_translation(Vector::new(1.0, 0.0, 0.0));
+        let hit = DefaultQueryDispatcher
+            .cast_shapes(&pos12, Vector::NEG_X, &arc, &cube, crate::query::ShapeCastOptions::with_max_time_of_impact(5.0))
+            .unwrap()
+            .unwrap();
+        assert!((hit.time_of_impact - (1.0 - 0.05 - 0.112)).abs() < 1e-4, "{}", hit.time_of_impact);
+    }
+
+    #[test]
     fn two_rings_linked_touch_where_they_pass() {
         // A second piece through the first's middle, at right angles, its spine passing 0.02 inside
         // the first's: the rods (0.012 each) overlap by 0.004.
