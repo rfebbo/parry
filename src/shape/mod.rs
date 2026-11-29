@@ -42,6 +42,8 @@ pub use self::convex_polyhedron::ConvexPolyhedron;
 #[cfg(feature = "dim3")]
 pub use self::cylinder::Cylinder;
 #[cfg(feature = "dim3")]
+pub use self::arc_capsule::{arc_nearest, ArcCapsule};
+#[cfg(feature = "dim3")]
 pub use self::extruded_profile::{ExtrudedProfile, ProfileArc};
 #[cfg(feature = "dim3")]
 #[cfg(feature = "alloc")]
@@ -108,6 +110,8 @@ mod cone;
 mod convex_polyhedron;
 #[cfg(feature = "dim3")]
 mod cylinder;
+#[cfg(feature = "dim3")]
+pub(crate) mod arc_capsule;
 #[cfg(feature = "dim3")]
 mod extruded_profile;
 #[cfg(feature = "dim3")]
