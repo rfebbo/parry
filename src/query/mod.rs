@@ -27,6 +27,8 @@
 
 pub use self::closest_points::{closest_points, ClosestPoints};
 pub use self::contact::{contact, Contact};
+#[cfg(feature = "dim3")]
+pub use self::curvature::{surface_curvature, SurfaceCurvature};
 #[cfg(feature = "alloc")]
 pub use self::contact_manifolds::{
     ContactManifold, ContactManifoldsWorkspace, TrackedContact, TypedWorkspaceData, WorkspaceData,
@@ -52,6 +54,8 @@ pub mod closest_points;
 pub mod contact;
 #[cfg(feature = "alloc")]
 mod contact_manifolds;
+#[cfg(feature = "dim3")]
+mod curvature;
 mod default_query_dispatcher;
 mod distance;
 #[cfg(feature = "alloc")]
