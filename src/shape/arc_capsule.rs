@@ -282,6 +282,14 @@ impl Shape for ArcCapsule {
 /// a moving point on a short arc to a shape is one valley along it for anything the arc meets once,
 /// which a quarter turn or less of rod against one part does.
 pub fn arc_nearest(arc: &ArcCapsule, pos12: &Pose, other: &dyn Shape) -> (Real, Real, Vector, Vector, FeatureId) {
+    arc_nearest_within(arc, pos12, other, Real::INFINITY).expect("nothing is beyond an infinite reach")
+}
+
+/// [`arc_nearest`], or `None` as soon as it is sure the spine comes no nearer the other shape than `reach`: after the
+/// samples, the spine moving at most `bend` per radian, no point between two of them can be nearer than the nearer less
+/// `bend · step / 2`. A miss — most of what a piece lying on a mesh is put against — costs the samples alone (2026-11-30:
+/// 1.8 µs a triangle where a capsule took 0.3, and coils lying on the ground tripled the narrow phase).
+pub fn arc_nearest_within(arc: &ArcCapsule, pos12: &Pose, other: &dyn Shape, reach: Real) -> Option<(Real, Real, Vector, Vector, FeatureId)> {
     let probe = |phi: Real| {
         let p = arc.spine(phi);
         let local = pos12.inverse_transform_point(p);
@@ -303,7 +311,11 @@ pub fn arc_nearest(arc: &ArcCapsule, pos12: &Pose, other: &dyn Shape) -> (Real, 
         (dist, dir, proj.point, fid)
     };
     let h = arc.half_angle;
-    const SAMPLES: usize = 9;
+    // Seven along a quarter turn at most, so the right valley is found on anything that meets the arc once (why a piece is
+    // held to a quarter turn), then a golden section in it to 10 µm along the arc: the gap is flat at its least, so that
+    // is far finer than it needs to be, and a dozen or so projections where thirty-seven were (2026-11-30: coils lying on
+    // the ground doubled the narrow phase on Jelly).
+    const SAMPLES: usize = 7;
     let step = 2.0 * h / (SAMPLES - 1) as Real;
     let mut best = (0, Real::INFINITY);
     for i in 0..SAMPLES {
@@ -312,13 +324,20 @@ pub fn arc_nearest(arc: &ArcCapsule, pos12: &Pose, other: &dyn Shape) -> (Real, 
             best = (i, d);
         }
     }
+    if best.1 - arc.bend * step * 0.5 > reach {
+        return None;
+    }
     let centre = -h + best.0 as Real * step;
     let (mut a, mut b) = ((centre - step).max(-h), (centre + step).min(h));
     const GOLD: Real = 0.618_034;
     let mut x1 = b - GOLD * (b - a);
     let mut x2 = a + GOLD * (b - a);
     let (mut f1, mut f2) = (probe(x1).0, probe(x2).0);
+    let tolerance = 1.0e-5 / arc.bend.max(Real::EPSILON);
     for _ in 0..24 {
+        if b - a < tolerance {
+            break;
+        }
         if f1 <= f2 {
             b = x2;
             x2 = x1;
@@ -339,7 +358,7 @@ pub fn arc_nearest(arc: &ArcCapsule, pos12: &Pose, other: &dyn Shape) -> (Real, 
         phi = centre;
     }
     let (dist, dir, point2, fid2) = probe(phi);
-    (phi, dist, dir, point2, fid2)
+    Some((phi, dist, dir, point2, fid2))
 }
 
 /// A packed id for one of an arc capsule's contact points: its nearest, or one of its ends.
@@ -397,6 +416,21 @@ mod tests {
         assert!(mp.local_com.y.abs() < 1e-6 && mp.local_com.z.abs() < 1e-6);
     }
 
+    /// **A miss is told after the samples, and a near one is not cut short** (`arc_nearest_within`): a triangle under the
+    /// piece but half a metre below it is out of a 2 cm reach, and one just under it gives what the whole search gives.
+    #[test]
+    fn a_miss_is_told_early_and_a_touch_is_found_whole() {
+        use crate::shape::Triangle;
+        let arc = ring_piece();
+        let tri = |y: Real| Triangle::new(Vector::new(-0.3, y, -0.3), Vector::new(0.4, y, -0.3), Vector::new(0.0, y, 0.4));
+        let pos = Pose::IDENTITY;
+        assert!(arc_nearest_within(&arc, &pos, &tri(-0.5), arc.radius + 0.02).is_none());
+        let near = tri(-0.02);
+        let whole = arc_nearest(&arc, &pos, &near);
+        let within = arc_nearest_within(&arc, &pos, &near, arc.radius + 0.02).expect("in reach");
+        assert!((whole.1 - within.1).abs() < 1e-9 && (whole.0 - within.0).abs() < 1e-9, "{whole:?} vs {within:?}");
+    }
+
     #[test]
     fn a_ball_inside_the_bend_touches_its_inner_side() {
         // A ball sitting in the ring's middle, nearly touching the inside of the bend.
@@ -406,7 +440,9 @@ mod tests {
         let c = DefaultQueryDispatcher.contact(&pos12, &arc, &ball, 0.01).unwrap().unwrap();
         // The bend's middle is the nearest of it, its spine 0.095 from the ball's centre.
         assert!((c.dist - (0.095 - 0.012 - 0.08)).abs() < 1e-5, "{}", c.dist);
-        assert!((c.normal1 - Vector::NEG_X).length() < 1e-3, "{:?}", c.normal1);
+        // Out from the middle of the bend, to within a tenth of a degree: centred like this the gap is flat to rounding
+        // along the arc, so where along it the search settles is within a milliradian, not exact.
+        assert!((c.normal1 - Vector::NEG_X).length() < 2e-3, "{:?}", c.normal1);
     }
 
     #[test]
