@@ -51,7 +51,12 @@ where
     let Some((arc, other, pos, flipped)) = arc_capsule_pair(pos12, shape1, shape2) else {
         return false;
     };
-    let (phi, dist, dir, point2, fid2) = arc_nearest(arc, &pos, other);
+    // A piece's box takes in the empty middle of its bend, so lying on a mesh it is put against every triangle under that
+    // box, most of them nowhere near the rod itself: those are told apart after the samples ([`arc_nearest_within`]).
+    let Some((phi, dist, dir, point2, fid2)) = crate::shape::arc_capsule::arc_nearest_within(arc, &pos, other, arc.radius + prediction) else {
+        manifold.clear();
+        return true;
+    };
     let gap = dist - arc.radius;
     if gap > prediction {
         manifold.clear();
@@ -108,3 +113,4 @@ where
     }
     true
 }
+
