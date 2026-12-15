@@ -264,7 +264,7 @@ impl Shape for ArcCapsule {
         false
     }
 
-    fn feature_normal_at_point(&self, _feature: FeatureId, point: Vector) -> Option<Vector> {
+    fn feature_normal_at_point(&self, _subshape: crate::shape::SubShapeId, _feature: FeatureId, point: Vector) -> Option<Vector> {
         Some(self.signed_distance(point).1)
     }
 

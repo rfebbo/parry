@@ -224,6 +224,8 @@ fn arc_capsule_cast(
                 normal1: c.normal1,
                 normal2: c.normal2,
                 status,
+                subshape1: 0,
+                subshape2: 0,
             }));
         }
         if speed <= Real::EPSILON {

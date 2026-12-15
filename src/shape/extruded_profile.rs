@@ -150,7 +150,7 @@ impl ExtrudedProfile {
         let n = sides.max(3);
         let profile = (0..n)
             .map(|i| {
-                let a = i as Real / n as Real * Real::from(2.0) * core::f32::consts::PI as Real;
+                let a = i as Real / n as Real * 2.0 * core::f64::consts::PI as Real;
                 Vector2::new(radius * a.cos(), radius * a.sin())
             })
             .collect();
@@ -571,7 +571,7 @@ impl Shape for ExtrudedProfile {
         Some((self as &dyn PolygonalFeatureMap, 0.0))
     }
 
-    fn feature_normal_at_point(&self, _feature: FeatureId, _point: Vector) -> Option<Vector> {
+    fn feature_normal_at_point(&self, _subshape: crate::shape::SubShapeId, _feature: FeatureId, _point: Vector) -> Option<Vector> {
         None
     }
 
